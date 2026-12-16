@@ -1,0 +1,40 @@
+# AppProject is ArgoCD's multi-tenancy boundary. Running everything in the
+# `default` project means any Application can deploy anything, anywhere, from
+# any repo -- fine for a demo, unacceptable in a shared cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: lab
+  namespace: argocd
+  finalizers:
+    # Blocks deletion of the project while Applications still reference it.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: ai-infra-lab platform components
+
+  # Only this repo. An Application in this project cannot pull manifests from
+  # anywhere else, which is the control that stops a compromised or careless
+  # commit pointing at an untrusted chart.
+  sourceRepos:
+    - https://github.com/<GITHUB_USER>/ai-infra-lab-portfolio.git
+    - https://kyverno.github.io/kyverno/
+    - https://prometheus-community.github.io/helm-charts
+
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: kyverno
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+
+  # Platform components legitimately need cluster-scoped resources (CRDs,
+  # ClusterRoles, ClusterPolicies). An application-team project would instead
+  # set clusterResourceWhitelist to {} and deny all of these.
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

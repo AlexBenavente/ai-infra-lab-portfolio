@@ -1,0 +1,56 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: gpu-alerts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: gpu.rules
+      rules:
+        # --- Hardware health -------------------------------------------------
+        # T4 idles around 32C. Its slowdown threshold is well above 80C, so this
+        # fires as a warning while there is still time to react, not at failure.
+        - alert: GPUTemperatureHigh
+          expr: DCGM_FI_DEV_GPU_TEMP > 80
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "GPU temperature {{ $value }}C on {{ $labels.hostname }}"
+            description: >-
+              GPU has been above 80C for 5 minutes. Check for thermal throttling
+              with DCGM_FI_DEV_CLOCK_THROTTLE_REASONS and confirm the workload
+              is not stuck in a hot loop.
+
+        # --- Cost / efficiency -----------------------------------------------
+        # The genuinely interesting one: a GPU is RESERVED by a pod but doing no
+        # work. The node bills $0.526/hr regardless, so this is wasted spend, and
+        # on a shared cluster it is also capacity nobody else can schedule onto.
+        #
+        # exported_pod is DCGM's attribution of the GPU to the consuming pod.
+        # Prometheus prefixes it "exported_" because DCGM's own `pod` label
+        # collides with the one the ServiceMonitor adds for the exporter pod.
+        # Filtering on it does two jobs: it drops the duplicate unattributed
+        # series (DCGM emits both), and it names the culprit in the alert.
+        # It also makes a kube-state-metrics join unnecessary -- if DCGM has
+        # attributed the GPU to a pod, it is allocated by definition.
+        #
+        # Caveat: this depends on DCGM pod attribution working. If that breaks,
+        # the alert goes silent rather than firing wrongly. Worth re-verifying
+        # after any GPU Operator upgrade.
+        - alert: GPUAllocatedButIdle
+          expr: avg_over_time(DCGM_FI_DEV_GPU_UTIL{exported_pod!=""}[30m]) < 5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: >-
+              GPU held by {{ $labels.exported_namespace }}/{{ $labels.exported_pod }}
+              averaging {{ $value }}% utilization
+            description: >-
+              This pod holds nvidia.com/gpu but the GPU has averaged under 5%
+              for 30 minutes. Either the workload finished and the pod was not
+              cleaned up, or it is blocked on data loading rather than compute.
+              At $0.526/hr the node bills the same either way.

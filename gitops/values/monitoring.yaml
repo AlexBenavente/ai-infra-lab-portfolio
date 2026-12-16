@@ -1,0 +1,78 @@
+# kube-prometheus-stack values for the single-node k3s GPU lab.
+# Sized for one g4dn.xlarge (4 vCPU / 16 GB) that also has to run GPU workloads.
+
+prometheus:
+  prometheusSpec:
+    # Without these two set false, the operator only discovers ServiceMonitors
+    # and PrometheusRules carrying this Helm release's own labels -- so the
+    # DCGM ServiceMonitor would be silently ignored and scrape nothing.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+
+    retention: 7d
+
+    # local-path is k3s's built-in provisioner, backed by the node's EBS volume,
+    # so metrics survive a stop/start. emptyDir would lose them on every restart.
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 10Gi
+
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 2Gi
+
+grafana:
+  # Password comes from a pre-created secret -- never in git.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+
+  persistence:
+    enabled: true
+    storageClassName: local-path
+    size: 2Gi
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+alertmanager:
+  alertmanagerSpec:
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 2Gi
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+
+# k3s runs the control plane inside a single process rather than as static pods,
+# so these scrape targets do not exist and would sit permanently "down".
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false

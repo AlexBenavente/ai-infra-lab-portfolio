@@ -1,0 +1,45 @@
+# The app-of-apps root. This is the ONLY thing applied by hand -- everything
+# else arrives through it. Apply once:
+#   kubectl apply -f gitops/bootstrap/root.yaml
+#
+# From here on, adding a platform component means committing a file to
+# gitops/apps/ and letting ArgoCD pick it up. No kubectl apply.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    # Cascade-delete children instead of orphaning them.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: lab
+
+  source:
+    repoURL: https://github.com/<GITHUB_USER>/ai-infra-lab-portfolio.git
+    targetRevision: main
+    path: gitops/apps
+    directory:
+      # Only top-level files in gitops/apps are Applications. Explicitly false
+      # rather than relying on the default, so the intent is readable.
+      recurse: false
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+
+  syncPolicy:
+    automated:
+      # Delete resources removed from Git. Without this, `git revert` cleans up
+      # the manifest but leaves the object running -- drift that looks like a
+      # working rollback until something depends on it.
+      prune: true
+      # Revert manual kubectl changes. This is what makes Git actually
+      # authoritative rather than merely aspirational.
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

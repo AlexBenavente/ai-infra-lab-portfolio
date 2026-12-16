@@ -1,0 +1,102 @@
+# Images may only come from an allow-listed set of registries.
+#
+# Why: this is supply-chain control. An unrestricted cluster will happily run
+# anything anyone can name, including a typosquatted image or a compromised
+# public tag. Restricting the registry does not prove an image is safe, but it
+# collapses the attack surface to sources you have a relationship with.
+#
+# Two ECR registries are allow-listed, both pinned to a specific account:
+#   602401143452 -- AWS's own, where EKS add-on images live. ⚠️ THIS ACCOUNT ID
+#     IS REGION-SPECIFIC. us-east-1 is 602401143452; other regions differ, and
+#     copying this policy to another region without changing it silently blocks
+#     every EKS add-on image.
+#   <ACCOUNT_ID> -- this account's ECR, for images built here and for a
+#     pull-through cache later.
+# Deliberately NOT *.dkr.ecr.us-east-1.amazonaws.com: that would permit any
+# AWS account's ECR in the region, which is a far larger trust boundary than
+# intended for one line of convenience.
+#
+# ⚠️ THE DANGEROUS ONE. Enforced cluster-wide without exclusions, this blocks
+# kube-system pulling from registry.k8s.io and the cluster dies on the next pod
+# restart -- not immediately, which is what makes it nasty. The exclusions below
+# are load-bearing, not decoration.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: allowed-registries
+  annotations:
+    policies.kyverno.io/title: Restrict image registries
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+spec:
+  background: true
+
+  rules:
+    - name: images-from-allowed-registries-only
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              # Only evaluate on admission of a new or changed spec. Pattern
+              # rules tolerate DELETE silently rather than erroring, but
+              # matching a request you have no reason to evaluate is still
+              # wrong -- it is unnecessary webhook latency on every delete.
+              operations:
+                - CREATE
+                - UPDATE
+
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - local-path-storage
+                - argocd
+                - kyverno
+                - monitoring
+                - gpu-operator
+
+      validate:
+        failureAction: Enforce
+        # Note this enforces TWO things, and the second surprises people:
+        # the registry must be allow-listed, AND the image reference must be
+        # fully qualified. `nvidia/cuda:12.4` is rejected; `docker.io/nvidia/cuda:12.4`
+        # is accepted. Kubernetes resolves bare names to Docker Hub implicitly but
+        # stores the string as written, so a bare name matches no registry prefix.
+        #
+        # That is deliberate, not a workaround. What a bare reference resolves to
+        # depends on the runtime's configured mirrors, so it is ambiguous by
+        # definition -- and ambiguity is where typosquatting and mirror-poisoning
+        # live. Requiring full qualification removes the ambiguity.
+        message: >-
+          Image references must be FULLY QUALIFIED and from an allow-listed
+          registry: ghcr.io, docker.io, registry.k8s.io, quay.io, nvcr.io,
+          public.ecr.aws, the EKS add-on registry, or this account's own ECR.
+          A bare name like `nginx:alpine` is rejected -- write
+          `docker.io/library/nginx:alpine`.
+        pattern:
+          spec:
+            # Conditional anchors: these collections are optional on a Pod, so
+            # validate them only when present. Without =(), a pod with no
+            # initContainers would fail on a missing key.
+            =(initContainers):
+              - image: >-
+                  ghcr.io/* | docker.io/* | registry.k8s.io/* |
+                  quay.io/* | nvcr.io/* | public.ecr.aws/* |
+                  602401143452.dkr.ecr.us-east-1.amazonaws.com/* |
+                  <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/*
+            =(ephemeralContainers):
+              - image: >-
+                  ghcr.io/* | docker.io/* | registry.k8s.io/* |
+                  quay.io/* | nvcr.io/* | public.ecr.aws/* |
+                  602401143452.dkr.ecr.us-east-1.amazonaws.com/* |
+                  <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/*
+            containers:
+              - image: >-
+                  ghcr.io/* | docker.io/* | registry.k8s.io/* |
+                  quay.io/* | nvcr.io/* | public.ecr.aws/* |
+                  602401143452.dkr.ecr.us-east-1.amazonaws.com/* |
+                  <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/*

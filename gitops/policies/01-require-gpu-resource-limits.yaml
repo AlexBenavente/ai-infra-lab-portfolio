@@ -1,0 +1,69 @@
+# Any container requesting a GPU must also declare cpu and memory limits.
+#
+# Why: a GPU pod without cpu/memory limits is BestEffort or Burstable QoS. Under
+# node pressure the kubelet evicts it -- and it is holding the single most
+# expensive resource on the node. Worse, an unbounded pod can starve the very
+# GPU workload it is meant to serve. The GPU is the scarce resource; the pod
+# holding it should be the most carefully bounded thing on the node.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-gpu-resource-limits
+  annotations:
+    policies.kyverno.io/title: Require CPU and memory limits on GPU pods
+    policies.kyverno.io/category: Resource Management
+    policies.kyverno.io/severity: medium
+spec:
+  # background: scan resources that already exist, not just new admissions.
+  # Results land in PolicyReports without blocking anything retroactively.
+  background: true
+
+  rules:
+    - name: gpu-containers-need-cpu-and-memory-limits
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              # Without this the rule also matches DELETE, where the admission
+              # review carries no object spec. The CEL expression then errors
+              # with "no such key: spec" -- and because Kyverno's webhook is
+              # fail-closed, an ERRORING expression denies the request exactly
+              # like a failing one. Result: pods become undeletable.
+              # A policy that matches requests it cannot evaluate is an outage.
+              operations:
+                - CREATE
+                - UPDATE
+
+      # Platform namespaces are excluded. Enforcing against kube-system risks
+      # blocking a control-plane pod from rescheduling, which breaks the cluster
+      # at the worst possible moment.
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - local-path-storage
+                - argocd
+                - kyverno
+                - monitoring
+                - gpu-operator
+
+      validate:
+        failureAction: Enforce
+        # CEL rather than pattern anchors: Kyverno's conditional anchors gate on
+        # whether a key exists, which cannot express "if GPU then also cpu+mem".
+        cel:
+          expressions:
+            - expression: >-
+                object.spec.containers.all(c,
+                  !has(c.resources) ||
+                  !has(c.resources.limits) ||
+                  !('nvidia.com/gpu' in c.resources.limits) ||
+                  ('cpu' in c.resources.limits && 'memory' in c.resources.limits)
+                )
+              message: >-
+                A container requesting nvidia.com/gpu must also set
+                resources.limits.cpu and resources.limits.memory.

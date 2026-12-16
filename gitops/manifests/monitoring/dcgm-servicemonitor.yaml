@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: nvidia-dcgm-exporter
+  namespace: monitoring
+  labels:
+    # Belt and braces: values.yaml sets serviceMonitorSelectorNilUsesHelmValues
+    # false so Prometheus matches every ServiceMonitor regardless of labels.
+    # This keeps the manifest working if that selector is ever tightened.
+    release: monitoring
+spec:
+  # The exporter lives in gpu-operator; this ServiceMonitor lives in monitoring.
+  # Without this selector Prometheus only looks in its own namespace and finds
+  # nothing -- silently, with no error.
+  namespaceSelector:
+    matchNames:
+      - gpu-operator
+
+  # Must match the Service's labels exactly (app=nvidia-dcgm-exporter).
+  selector:
+    matchLabels:
+      app: nvidia-dcgm-exporter
+
+  endpoints:
+    # `port` is the Service port NAME, not the number. A wrong name yields
+    # zero targets and zero errors.
+    - port: gpu-metrics
+      path: /metrics
+      interval: 15s

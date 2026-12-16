@@ -1,0 +1,56 @@
+# Every namespace must carry an `owner` label.
+#
+# Why: this is the cheapest cost-attribution and on-call control there is. When
+# something is burning money or paging at 3am, "who owns this namespace" should
+# be answerable from the cluster itself rather than from tribal memory. It is
+# also the hook cost-allocation tooling keys off.
+#
+# Note the exclusion mechanism differs here: a Namespace is cluster-scoped, so
+# it cannot be excluded BY namespace. Exclusion is by resource NAME instead --
+# a detail that trips people up when they copy a pod policy and wonder why the
+# exclusions do nothing.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-namespace-owner
+  annotations:
+    policies.kyverno.io/title: Require owner label on namespaces
+    policies.kyverno.io/category: Governance
+    policies.kyverno.io/severity: low
+spec:
+  background: true
+
+  rules:
+    - name: namespace-must-have-owner-label
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+              operations:
+                - CREATE
+                - UPDATE
+
+      exclude:
+        any:
+          - resources:
+              names:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - default
+                - local-path-storage
+                - argocd
+                - kyverno
+                - monitoring
+                - gpu-operator
+
+      validate:
+        failureAction: Enforce
+        message: >-
+          Namespaces must set an `owner` label, e.g.
+          `kubectl create namespace foo && kubectl label namespace foo owner=lab`.
+        pattern:
+          metadata:
+            labels:
+              owner: "?*"

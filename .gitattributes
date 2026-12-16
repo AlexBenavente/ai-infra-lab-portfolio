@@ -1,0 +1,13 @@
+# Scripts run in Git Bash (and may be copied to Linux hosts): keep LF line endings,
+# whatever core.autocrlf is set to on the machine that checks them out.
+*.sh      text eol=lf
+*.py      text eol=lf
+*.md      text eol=lf
+*.json    text eol=lf
+.gitignore   text eol=lf
+.githooks/pre-commit text eol=lf
+
+# Terraform and YAML in this repo are also read on Linux hosts (k3s, EKS nodes).
+*.tf      text eol=lf
+*.hcl     text eol=lf
+*.yaml    text eol=lf

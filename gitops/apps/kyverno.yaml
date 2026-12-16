@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno
+  namespace: argocd
+  annotations:
+    # Wave 0: Kyverno and its CRDs must exist before any ClusterPolicy can be
+    # applied. ArgoCD completes a wave (and waits for health) before starting
+    # the next. Without this the first sync fails on missing CRDs, retries, and
+    # eventually succeeds -- which trains you to ignore a red sync.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: lab
+
+  source:
+    repoURL: https://kyverno.github.io/kyverno/
+    chart: kyverno
+    targetRevision: 3.5.*
+    helm:
+      releaseName: kyverno
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Kyverno's CRDs are very large. Client-side apply writes the whole
+      # resource into the last-applied-configuration annotation and blows the
+      # 256KB limit; server-side apply has no such annotation. This is a known
+      # Kyverno-on-ArgoCD failure, not a precaution.
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

@@ -1,0 +1,31 @@
+# B2 drill: a job long enough to kill a worker in the middle of it.
+# Open Job Description 2023-09. One task per frame, so a killed worker
+# strands exactly one in-flight task and leaves the rest queued.
+# Paths are local because the customer-managed fleet's worker runs in WSL
+# on this machine (no job attachments).
+specificationVersion: 'jobtemplate-2023-09'
+name: B2 drill - 40 frames
+parameterDefinitions:
+  - name: Frames
+    type: STRING
+    default: '1-40'
+steps:
+  - name: Render
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Frame
+          type: INT
+          range: '{{Param.Frames}}'
+    script:
+      actions:
+        onRun:
+          command: blender
+          args:
+            - '-b'
+            - '/home/lab/render-lab/scene.blend'
+            - '-E'
+            - 'CYCLES'            # EEVEE segfaults headless in WSL: docs/traps.md section 7
+            - '-o'
+            - '/home/lab/render-lab/drill/out_####'
+            - '-f'
+            - '{{Task.Param.Frame}}'

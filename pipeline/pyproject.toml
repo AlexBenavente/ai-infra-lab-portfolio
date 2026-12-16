@@ -1,0 +1,12 @@
+[project]
+name = "labpipe"
+version = "0.1.0"
+description = "Pipeline library for the AI Infra Lab (seed of roadmap P1)"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

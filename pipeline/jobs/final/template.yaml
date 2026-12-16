@@ -1,0 +1,72 @@
+# S1 step 7: final render of one APPROVED published version.
+# Open Job Description 2023-09. Submit it through labpipe.submit, which refuses
+# unless the review file says approved and passes the approved hash in Sha256.
+#   Render  one task per frame, full resolution. Each task first re-checks the
+#           published file's sha256 on the worker: the bytes rendered are the
+#           bytes approved, or the task fails before Blender starts.
+#   Record  after every frame: writes a render record pointing back to the
+#           source version and hash (provenance for the final frames).
+# Local paths: the customer-managed fleet's worker runs in WSL on this PC.
+specificationVersion: 'jobtemplate-2023-09'
+name: '{{Param.Shot}} {{Param.Task}} {{Param.Version}} final'
+parameterDefinitions:
+  - name: ShotRoot
+    type: STRING
+  - name: Shot
+    type: STRING
+  - name: Task
+    type: STRING
+  - name: Version
+    type: STRING
+  - name: Frames
+    type: STRING
+  - name: Sha256
+    type: STRING
+    description: 'Approved content hash, from the review file'
+    minLength: 64
+    maxLength: 64
+steps:
+  - name: Render
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Frame
+          type: INT
+          range: '{{Param.Frames}}'
+    script:
+      actions:
+        onRun:
+          command: bash
+          args:
+            - '-euc'
+            - |
+              src='{{Param.ShotRoot}}/publish/{{Param.Task}}/{{Param.Shot}}_{{Param.Task}}_{{Param.Version}}.blend'
+              echo '{{Param.Sha256}}  '"$src" | sha256sum --check --strict
+              exec blender -b "$src" -E CYCLES \
+                --python-expr "import bpy; s = bpy.context.scene; s.cycles.device = 'CPU'; s.cycles.samples = 32; s.render.resolution_percentage = 100" \
+                -o '{{Param.ShotRoot}}/render/final/{{Param.Version}}/{{Param.Shot}}_{{Param.Task}}_{{Param.Version}}.####' \
+                -F PNG -f '{{Task.Param.Frame}}'
+  - name: Record
+    dependencies:
+      - dependsOn: Render
+    script:
+      actions:
+        onRun:
+          command: python3
+          args:
+            - '-c'
+            - |
+              import json, os, datetime, pathlib
+              out = pathlib.Path('{{Param.ShotRoot}}/render/final/{{Param.Version}}')
+              rec = {
+                  "schema": 1,
+                  "kind": "final_render",
+                  "shot": "{{Param.Shot}}", "task": "{{Param.Task}}",
+                  "source_version": "{{Param.Version}}",
+                  "source_sha256": "{{Param.Sha256}}",
+                  "frames": "{{Param.Frames}}",
+                  "frame_count": len(list(out.glob("*.png"))),
+                  "deadline_job_id": os.environ.get("DEADLINE_JOB_ID"),
+                  "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              }
+              (out / "render.json").write_text(json.dumps(rec, indent=2) + "\n")
+              print(json.dumps(rec, indent=2))
