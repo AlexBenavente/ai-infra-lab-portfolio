@@ -1,0 +1,71 @@
+# S1 step 3: preview job for one published version of a shot.
+# Open Job Description 2023-09. Two steps:
+#   Render  one task per frame: Cycles on CPU, half resolution, low samples.
+#   Encode  waits for every Render task, then ffmpeg turns the frames into an MP4.
+# Renders the PUBLISHED file (immutable, by version), never the work file.
+# Paths are local: the customer-managed fleet's worker runs in WSL on this PC
+# (no job attachments), the same layout as the B2 drill.
+specificationVersion: 'jobtemplate-2023-09'
+name: '{{Param.Shot}} {{Param.Task}} {{Param.Version}} preview'
+parameterDefinitions:
+  - name: ShotRoot
+    type: STRING
+    default: '/home/lab/shows/lab/sq010/sh010'
+  - name: Shot
+    type: STRING
+    default: 'sh010'
+  - name: Task
+    type: STRING
+    default: 'anim'
+  - name: Version
+    type: STRING
+    description: 'Published version to preview, e.g. v001'
+  - name: Frames
+    type: STRING
+    description: 'Frame range, e.g. 1-48. Typed by hand for now: must match the sidecar.'
+steps:
+  - name: Render
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Frame
+          type: INT
+          range: '{{Param.Frames}}'
+    script:
+      actions:
+        onRun:
+          command: blender
+          args:
+            - '-b'
+            - '{{Param.ShotRoot}}/publish/{{Param.Task}}/{{Param.Shot}}_{{Param.Task}}_{{Param.Version}}.blend'
+            - '-E'
+            - 'CYCLES'            # EEVEE segfaults headless in WSL: docs/traps.md section 7
+            - '--python-expr'     # preview quality; must come before -f (args run in order)
+            - "import bpy; s = bpy.context.scene; s.cycles.device = 'CPU'; s.cycles.samples = 16; s.render.resolution_percentage = 50"
+            - '-o'                # fixed path per frame: a rerun overwrites, so tasks are idempotent (B2)
+            - '{{Param.ShotRoot}}/render/preview/{{Param.Version}}/{{Param.Shot}}_{{Param.Task}}_{{Param.Version}}.####'
+            - '-F'
+            - 'PNG'
+            - '-f'
+            - '{{Task.Param.Frame}}'
+  - name: Encode
+    dependencies:
+      - dependsOn: Render
+    script:
+      actions:
+        onRun:
+          command: ffmpeg
+          args:
+            - '-y'                # overwrite: a requeued Encode must not fail on its own earlier output
+            - '-framerate'
+            - '24'
+            - '-pattern_type'
+            - 'glob'              # no start number to pass; safe because each version has its own folder
+            - '-i'
+            - '{{Param.ShotRoot}}/render/preview/{{Param.Version}}/*.png'
+            - '-c:v'
+            - 'libx264'
+            - '-pix_fmt'
+            - 'yuv420p'           # plays in browsers and on the iPad
+            - '-crf'
+            - '23'
+            - '{{Param.ShotRoot}}/render/preview/{{Param.Shot}}_{{Param.Task}}_{{Param.Version}}.mp4'

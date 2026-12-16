@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: policies
+  namespace: argocd
+  annotations:
+    # Wave 1: runs only after Kyverno (wave 0) is synced AND healthy, so the
+    # ClusterPolicy CRD is guaranteed to exist.
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: lab
+
+  source:
+    repoURL: https://github.com/<GITHUB_USER>/ai-infra-lab-portfolio.git
+    targetRevision: main
+    path: gitops/policies
+
+  destination:
+    server: https://kubernetes.default.svc
+    # ClusterPolicy is cluster-scoped; this namespace is just where ArgoCD
+    # records the Application's resources.
+    namespace: kyverno
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

@@ -1,0 +1,4 @@
+region: us-east-1
+argocdNamespace: argocd
+deployKeyParameter: /ai-infra-lab/argocd/deploy-key
+repoUrl: ""

@@ -1,0 +1,13 @@
+apiVersion: v2
+name: eso-config
+description: >-
+  External Secrets custom resources that wire the ArgoCD deploy key from SSM
+  Parameter Store into a Kubernetes Secret.
+
+  Packaged as a local chart rather than kubernetes_manifest resources because
+  kubernetes_manifest validates against the cluster API at PLAN time, and these
+  are ESO custom resources whose CRDs do not exist until the ESO Helm release
+  installs them in the same apply. Helm does no such plan-time validation, so
+  this sidesteps the problem using only HashiCorp-official providers.
+type: application
+version: 0.1.0
