@@ -1,11 +1,13 @@
 # AI Infra Lab: GPU Kubernetes, GitOps and a render pipeline on AWS
 
-A personal lab where I practice the job I'm moving into: **platform engineering for studio
-production**, the work of keeping GPUs, render farms and pipeline tools running for artists.
+I’m a Senior Cloud Engineer who previously worked in VFX and animation production and supported render farms at two universities. In this personal lab I use AWS and Kubernetes to explore two questions studios face. What happens to a frame when a worker dies? How do you keep an unapproved revision out of a final render?
 
-Today I'm a Senior Cloud Engineer running Azure, AKS and on-prem Kubernetes with Terraform,
-ArgoCD and Kyverno. Before that I spent 2010–2018 in VFX and animation production (Sony Pictures, Atomic Fiction, The Mill, Method Studios), plus
-animation and VFX systems support at two universities, including render farm setup. This lab is where the two halves meet.
+## Start here
+
+- [Render recovery](drills/b2-deadline-worker-kill/README.md) — During a 40-frame Blender job, Deadline Cloud took about 5 minutes 12 seconds to requeue work. An orphaned process could still finish a frame, so retries needed predictable output paths.
+- [Approval gate](pipeline/README.md) — Trace a revised shot from review to submission and run the Python tests locally without AWS credentials or a GPU.
+- [GPU monitoring](docs/gpu-observability.md) — See how I triggered two alerts, including one for an allocated but idle GPU.
+- [GPU inference exercise](docs/frame-inference.md) — A proposed Kubernetes job for pretrained image classification. No GPU results recorded yet.
 
 **I ran every command and diagnosed every failure here myself;** an AI assistant drafted much of
 the code under rules I set (see *How I work*). Lab numbers are measured; prices are AWS list
