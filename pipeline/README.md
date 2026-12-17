@@ -17,6 +17,8 @@ python -m pytest -q tests/test_submit.py -k 'refused_until_approved or approving
 python -m pytest -q
 ```
 
+These commands are for a POSIX filesystem that supports hard links. The Windows review environment blocked hard-link creation, so a full pytest run remains unverified.
+
 The focused run selects three tests. The full suite contains 20 tests across publishing, review and submission. The small stand-in files exercise version and hash checks without rendering frames.
 
 ## Follow one shot through the code

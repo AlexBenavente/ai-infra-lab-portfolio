@@ -1,19 +1,17 @@
-# AI Infra Lab: GPU Kubernetes, GitOps and a render pipeline on AWS
+# AWS infrastructure for rendering and GPU workloads
 
-I’m a Senior Cloud Engineer who previously worked in VFX and animation production and supported render farms at two universities. In this personal lab I use AWS and Kubernetes to explore two questions studios face. What happens to a frame when a worker dies? How do you keep an unapproved revision out of a final render?
+I’m a Senior Cloud Engineer with a background in animation, VFX and render farm support. In this ongoing personal lab, I use AWS and Kubernetes to explore what happens between an artist publishing a shot and a render farm delivering the final frames.
 
 ## Start here
 
-- [Render recovery](drills/b2-deadline-worker-kill/README.md) — During a 40-frame Blender job, Deadline Cloud took about 5 minutes 12 seconds to requeue work. An orphaned process could still finish a frame, so retries needed predictable output paths.
-- [Approval gate](pipeline/README.md) — Trace a revised shot from review to submission and run the Python tests locally without AWS credentials or a GPU.
-- [GPU monitoring](docs/gpu-observability.md) — See how I triggered two alerts, including one for an allocated but idle GPU.
-- [GPU inference exercise](docs/frame-inference.md) — A proposed Kubernetes job for pretrained image classification. No GPU results recorded yet.
+| Studio problem | What I found in the lab |
+| --- | --- |
+| [What happens when a worker dies mid-render?](drills/b2-deadline-worker-kill/README.md) | During a 40-frame Blender job, AWS Deadline Cloud requeued the stranded tasks after about **5 minutes 12 seconds**. A Blender process kept running and finished a frame. That made predictable output paths important for retries. |
+| [Can an old revision reach the final queue?](pipeline/README.md) | The Python submission tool checks approval for the exact version and file hash. The worker checks the hash again before starting Blender. |
+| [How do I spot an idle GPU that’s still allocated?](docs/gpu-observability.md) | I used NVIDIA DCGM, Prometheus and Grafana on a Tesla T4. I triggered **two alerts** by holding a GPU idle and temporarily lowering the temperature threshold. |
+| [Did EKS prefix delegation actually take effect?](docs/traps.md) | I checked the node’s configured pod limit after enabling prefix delegation. It went from **17 to 110**. I measured the setting only. |
 
-**I ran every command and diagnosed every failure here myself;** an AI assistant drafted much of
-the code under rules I set (see *How I work*). Lab numbers are measured; prices are AWS list
-prices. The failures are kept rather than tidied away: they are the most useful part.
-
----
+The [pipeline walkthrough](pipeline/README.md) includes 20 test cases you can run locally. The [GPU inference exercise](docs/frame-inference.md) is a proposed experiment. GPU validation is pending.
 
 ## At a glance
 
@@ -23,8 +21,8 @@ prices. The failures are kept rather than tidied away: they are the most useful 
 | **GPU observability** (DCGM exporter, Prometheus, Grafana) with two alerts **proven by making them fire** | An alert that has never fired is a hypothesis. One of them is a *cost* alert: a GPU held but idle | [write-up](docs/gpu-observability.md), [`gitops/manifests/monitoring`](gitops/manifests/monitoring) |
 | **GitOps + policy as code** (ArgoCD app-of-apps, three enforcing Kyverno policies) on kind and on EKS | Including a real outage I caused with my own policy, and how I recovered through Git | [`gitops/`](gitops) |
 | **EKS in Terraform** with Pod Identity, External Secrets and a minimized node role | Secrets that never touch Terraform state; one IAM role reused across three clusters unchanged | [`terraform/eks`](terraform/eks), [`terraform/eks-bootstrap`](terraform/eks-bootstrap) |
-| **AWS Deadline Cloud render farm** with a customer-managed fleet (the worker runs on my own PC) | Cloud scheduling, local compute: the hybrid shape most studios actually have | [drill](drills/b2-deadline-worker-kill/README.md), [`pipeline/jobs`](pipeline/jobs) |
-| **A small pipeline library in Python** (`labpipe`): publish → review → approval-gated final render | A shot goes through a note, a revision and an approval, and the final render is refused unless its file hash matches the approved one. 20 pytest tests | [`pipeline/`](pipeline) |
+| **AWS Deadline Cloud render farm** with a customer-managed fleet (the worker runs on my own PC) | Cloud scheduling, local compute: a hybrid setup for this lab | [drill](drills/b2-deadline-worker-kill/README.md), [`pipeline/jobs`](pipeline/jobs) |
+| **A small pipeline library in Python** (`labpipe`): publish → review → approval-gated final render | A shot goes through a note, a revision and an approval, and the final render is refused unless its file hash matches the approved one. 20 test cases | [`pipeline/`](pipeline) |
 | **Cost guardrails**: whole lab well under $30/month | Ephemeral compute, a nightly auto-stop, and a daily alarm if an EKS cluster is left running | [`terraform/guardrails`](terraform/guardrails), [`autostop.tf`](terraform/aws-gpu-node/autostop.tf), [`Makefile`](Makefile) |
 
 ## Architecture
@@ -76,7 +74,7 @@ flowchart LR
 
 ## Things that broke, and what I did
 
-These are the stories I'd tell in an interview. Each one is backed by files in this repo.
+I kept the failure reports alongside the fixes so I can check the same assumptions when I rebuild.
 
 - **I took out pod deletion with my own policy.** A Kyverno rule matched DELETE requests, which
   carry no object spec, so its CEL expression errored. Kyverno's webhook is fail-closed, so an
@@ -99,7 +97,7 @@ These are the stories I'd tell in an interview. Each one is backed by files in t
 - **Three settings that silently did nothing** while porting to EKS: a Helm value the chart didn't
   have, half of prefix delegation, and a check that read the CLI's output instead of the stored
   value. All three were caught by checking the effect, not the config. Prefix delegation, once
-  complete, raised the pod ceiling per node from **17 to 110** at the same cost. → [traps §3, §8](docs/traps.md)
+  complete, raised the configured pod limit from **17 to 110** on the same instance type. → [traps §3, §8](docs/traps.md)
 
 The full catalog of every trap, by layer, with the date each one cost me something:
 [`docs/traps.md`](docs/traps.md).
@@ -117,7 +115,7 @@ The full catalog of every trap, by layer, with the date each one cost me somethi
 4. **Final**: the final render is refused unless the version is approved *and* its bytes are
    unchanged since approval.
 
-Standard library only, 20 pytest tests. It's the seed of a larger pipeline library; comments in the
+Standard library only, 20 test cases. It's the seed of a larger pipeline library; comments in the
 code refer to items on my private roadmap (P1, G5…), summarized under *What's next*.
 
 ## Cost
@@ -132,14 +130,9 @@ force-stops it nightly as a backstop, a daily Lambda alerts (and deliberately ca
 anything) if an EKS cluster exists, and AWS Budgets, set up in the console, email at two
 thresholds.
 
-## How I work: an AI coding assistant under written rules
+## How I work with AI tools
 
-I build this lab with Claude Code under an operating contract I wrote and keep in the private
-repo: hard cost limits, `terraform plan` before every apply, no secrets in Git (enforced by a
-pre-commit scan), and, after noticing early on that the assistant was doing the hands-on work,
-**"I run every command and do every diagnosis."** The assistant drafts and explains. I apply,
-break and fix. Lessons are captured as they happen, which is where [`docs/traps.md`](docs/traps.md)
-came from.
+I use Claude Code to draft code and explain changes. I review the plan, run the lab exercises and investigate failures. My working repository has a pre-commit scan for secrets, and I check `terraform plan` before applying infrastructure changes. I record unexpected behavior and the checks that caught it in the [troubleshooting notes](docs/traps.md).
 
 ## Repo tour
 
@@ -158,13 +151,14 @@ docs/             GPU observability write-up, trap catalog
 Makefile          the session lifecycle: make up / down / tunnel / context / spend
 ```
 
-## What's next
+## Work in progress and planned experiments
 
 - **ComfyUI on the GPU node** as a custom image, with model weights treated like any other
   versioned artifact (stored in S3, pulled at start-up) and workflows committed to Git. *In progress.*
-- **Growing `labpipe`** into a proper pipeline library with CI, then a small **FastAPI service**
+- **Planned:** [Run a GPU inference smoke test](docs/frame-inference.md) and record the device, output shape and timing.
+- **Planned:** Grow `labpipe` into a proper pipeline library with CI, then a small **FastAPI service**
   for submitting renders and workflows, with tests and a GitOps deployment.
-- **Provenance for generated assets** (prompt, model digest, seed) and per-show tenancy on
+- **Planned:** Track provenance for generated assets (prompt, model digest, seed) and per-show tenancy on
   Kubernetes.
 
 ## Notes on this repo
