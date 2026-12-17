@@ -207,6 +207,17 @@ so the farm can stand permanently. **Stopping the agent (Ctrl-C) is the whole te
 
 ---
 
+⚠️ **A Deadline Cloud monitor is welded to one IAM Identity Center instance** (2026-12-16).
+Farm, queue and fleet members are users or groups in *that* instance's Identity Store. Turning the
+account into an AWS Organization replaced the Identity Center instance, which orphaned the monitor
+(`labmonitor` pointed at the deleted instance) and the farm's only member ("Group not found").
+The farm, queue, fleet and jobs were untouched: they belong to the account. A monitor cannot be
+re-pointed. Fix: compare `aws deadline get-monitor … identityCenterInstanceArn` with
+`aws sso-admin list-instances`; create a group in the new Identity Store, delete and recreate the
+monitor (same subdomain, same role) on the new instance, associate the group as farm `OWNER`,
+disassociate the dead principal. CLI submission and the worker use CLI credentials, not the
+monitor, so they are a separate check.
+
 ## 8. Verification habits that came out of all this
 
 - **Verify effects, not configuration.** "The setting is applied" is not "the behavior changed".

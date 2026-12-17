@@ -158,8 +158,13 @@ eks-verify:
 	fi
 
 # Cost Explorer API bills $0.01 per request. Negligible, but not free.
+# Since 2026-12-16 this account is the MANAGEMENT account of an AWS
+# Organization, where Cost Explorer returns the whole Organization's bill. The
+# filter keeps it to this account, so other member accounts' spend is not
+# counted as the lab's.
 spend:
 	@aws ce get-cost-and-usage \
 	  --time-period Start=$$(date -u +%Y-%m-01),End=$$(date -u -d tomorrow +%Y-%m-%d) \
 	  --granularity MONTHLY --metrics UnblendedCost \
+	  --filter "{\"Dimensions\":{\"Key\":\"LINKED_ACCOUNT\",\"Values\":[\"$$(aws sts get-caller-identity --query Account --output text)\"]}}" \
 	  --query 'ResultsByTime[].Total.UnblendedCost.Amount' --output text
