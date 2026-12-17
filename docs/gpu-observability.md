@@ -29,18 +29,24 @@ the loop:
 3. **Two PrometheusRules**, one for hardware and one for cost
    ([`gpu-alerts.yaml`](../gitops/manifests/monitoring/gpu-alerts.yaml))
 
-### NVIDIA DCGM dashboard (Grafana 12239)
+### Recorded readings
 
-![Grafana DCGM dashboard showing live Tesla T4 metrics](images/grafana_dashboard.png)
+These readings come from the lab captures. I’ve omitted host, network and device identifiers.
 
-Live temperature, power draw and SM (streaming multiprocessor, the GPU's compute units) clocks
-from the T4.
+| Grafana DCGM panel | Mean | Last | Maximum |
+| --- | ---: | ---: | ---: |
+| GPU temperature | 32.6 °C | 32 °C | 33 °C |
+| GPU power usage | 14.9 W | 15 W | 15 W |
+| GPU SM clock | 300 MHz | 300 MHz | 300 MHz |
 
-### Both alerts firing
+### Prometheus alert checks
 
-![Prometheus alerts page showing GPUTemperatureHigh and GPUAllocatedButIdle both firing](images/firing_alert.png)
+| Alert | Condition during the test | Observed value | State |
+| --- | --- | ---: | --- |
+| `GPUAllocatedButIdle` | A pod held the GPU while average utilization stayed below 5% | 0% | Firing |
+| `GPUTemperatureHigh` | Temperature above a temporary 25 °C threshold for five minutes | 32 °C | Firing |
 
----
+The temperature test exercised the alert at normal idle temperature. I restored the [80 °C threshold](../gitops/manifests/monitoring/gpu-alerts.yaml) afterward.
 
 ## The idle-GPU alert
 
