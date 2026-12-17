@@ -31,7 +31,9 @@ the loop:
 
 ### Recorded readings
 
-These readings come from the lab captures. I’ve omitted host, network and device identifiers.
+The Grafana dashboard shows the Tesla T4 at idle. Black bars in both screenshots hide infrastructure identifiers.
+
+![Grafana showing Tesla T4 temperature, power draw and clock speed](images/grafana_dashboard.png)
 
 | Grafana DCGM panel | Mean | Last | Maximum |
 | --- | ---: | ---: | ---: |
@@ -47,6 +49,8 @@ These readings come from the lab captures. I’ve omitted host, network and devi
 | `GPUTemperatureHigh` | Temperature above a temporary 25 °C threshold for five minutes | 32 °C | Firing |
 
 The temperature test exercised the alert at normal idle temperature. I restored the [80 °C threshold](../gitops/manifests/monitoring/gpu-alerts.yaml) afterward.
+
+![Prometheus showing GPUTemperatureHigh and GPUAllocatedButIdle firing together during the test](images/firing_alert.png)
 
 ## The idle-GPU alert
 
